@@ -1,0 +1,154 @@
+Blur Challenge — Yaptıklarım (Özet & Adımlar)
+Aşama 0 — Ortam kontrolü
+.NET 9, Node 20 ve LocalDB mevcut.
+
+nginx
+Kopyala
+Düzenle
+dotnet --info
+node -v
+sqllocaldb info / start MSSQLLocalDB
+Her şey hazır görünüyordu.
+
+Aşama 1 — Backend iskelet, Swagger & CORS
+Program.cs’i sade tuttum:
+
+AddControllers, AddEndpointsApiExplorer, AddSwaggerGen (sadece Development’ta açık).
+
+CORS’u sadece localhost:5173 için tanımladım (değerlendirmede yeterli).
+
+Ama asıl strateji: Frontend tarafında Vite proxy kullanmak. Böylece dev ortamında CORS’a gerek kalmıyor (tek origin).
+
+Aşama 2 — EF Core ve veritabanı
+AppDbContext ve AddAppDbContext extension ile SQL Server bağlantısını kurdum.
+
+appsettings.Development.json’a connection string ekledim (LocalDB).
+
+Enterprise veri modeli challenge şartnamesine göre:
+
+Id: Guid (UUID4), Title, Phone (char(12), 90 ile başlayıp 12 hane),
+Email (unique), Balance (decimal(18,2)), Verified (default true),
+Address (opsiyonel), TaxNumber (char(10), unique),
+TaxAddressProvince, TaxAddressDistrict,
+CreatedAt (default sysutcdatetime), Disabled (default false).
+
+Unique indexler: Email, TaxNumber.
+
+Migrasyon ve DB:
+
+pgsql
+Kopyala
+Düzenle
+dotnet ef migrations add InitialCreate
+dotnet ef database update
+Aşama 3 — API uçları
+EnterprisesController içinde:
+
+POST /api/enterprises (create)
+
+CreateEnterpriseRequest ile model bağlama + server-side doğrulamalar.
+
+Unique ihlallerinde DbUpdateException yakalayıp 409 Conflict dönüyorum
+(SQL Server kodları 2601/2627).
+
+GET /api/enterprises?search= (liste + opsiyonel arama)
+
+GET /api/enterprises/{id} (detay)
+
+PATCH /api/enterprises/{id}/toggle-disabled (aktif/pasif)
+
+DELETE /api/enterprises/{id} (silme)
+
+SampleController ile basit ping/pong endpoint’i bıraktım (bağlantıyı hızlı doğrulamak için).
+
+Aşama 4 — Hızlı API testleri
+PowerShell ile manuel POST/GET yaptım; kayıtların veritabanına yazıldığını doğruladım.
+
+Örnek:
+
+powershell
+Kopyala
+Düzenle
+Invoke-WebRequest -Method POST http://localhost:5153/api/enterprises `
+  -ContentType "application/json" -Body '{"title":"Acme A.Ş.", ... }'
+Invoke-WebRequest http://localhost:5153/api/enterprises
+Aşama 5 — Frontend iskelet
+React 19 + Vite, Tailwind v4 + DaisyUI.
+
+Router: / (home) ve /enterprises sayfaları.
+
+src/utils/formatters.js:
+
+Tarih: "HH:mm dd.MM.yyyy"
+
+Para: Intl.NumberFormat('tr-TR', { style:'currency', currency:'TRY' })
+
+Aşama 6 — API katmanı (Vite proxy’ye uygun)
+vite.config.js’de /api proxy’si:
+
+js
+Kopyala
+Düzenle
+server: {
+  host: true, port: 5173,
+  proxy: { '/api': { target: 'http://localhost:5153', changeOrigin: true, secure: false } }
+}
+src/utils/requesting.jsx:
+
+Dev’de relative /api/... çağrıları → Vite proxy → CORS yok.
+
+Prod’da istersem .env ile VITE_API_BASE_URL verip dış API’ye yönlendirebiliyorum.
+
+Tek yardımcı: simpleAPICall (GET/PATCH/DELETE yardımcıları var).
+Body obje ise JSON’a çeviriyor; hem {data: ...} hem düz JSON response destekli.
+
+Aşama 7 — UI & sayfa gereksinimleri
+/enterprises sayfasında challenge’ın istediği tablo sütunları:
+
+Şirket Adı, Bakiye, Oluşturulma (HH:mm dd.MM.yyyy), Doğrulandı, Aktif
+
+Satıra tıklayınca detay modalı:
+
+Üstte gri başlık bandı, sağda kapatma (X) butonu.
+
+İçerik tablolaştırıldı; resmi/düzenli görünüm.
+
+Aksiyonlar: Devre dışı bırak/Aktifleştir, Sil.
+
+Yeni Şirket modalı:
+
+Detay modalıyla aynı tasarım çizgisi.
+
+İçerik iki bölüm (Genel Bilgiler / Vergi ve Adres).
+
+Onay butonu yeşil (pasifken açık gri/beyaz görünür).
+
+İptal yerine Temizle (formu resetliyor).
+
+Alan bazlı doğrulama: uyarılar blur sonrası açılıyor;
+tamamen boşken kullanıcıyı boğmuyor.
+
+Adres alanını Vergi İlçesi ile aynı satırda hizaladım (md+ ekranlarda).
+
+Aşama 8 — Button bileşeni
+components/Button.jsx:
+
+Varyantlar: blue, white, green (hover’da invert).
+
+İkon desteği (sol/sağ), fullWidth, as prop (Link/button), erişilebilirlik.
+
+Disabled durumunda okunaklı açık gri/beyaz arka plan.
+
+Aşama 9 — Ana sayfa & navigasyon
+Home’da duyuru kartları + “Şirketler sayfasına git” butonu (sağa ok ikonlu).
+
+Tüm sayfa ve kartlar responsive.
+
+Aşama 10 — CORS kararım (neden proxy?)
+Değerlendirme için en temiz yol: Vite proxy + relative /api.
+
+Dev’de CORS problemi kalmıyor, runtime/kurulum basitleşiyor.
+
+Prod’da tek değişkenle (VITE_API_BASE_URL) farklı domain’e yönlendirme mümkün.
+
+Alternatif olarak backend’e LAN IP eklemek de mümkün ama challenge için gerek yok.
